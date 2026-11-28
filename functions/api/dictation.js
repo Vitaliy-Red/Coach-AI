@@ -5,7 +5,6 @@ import { json, fail, checkAccess, readJson } from '../_lib/http.js';
 import { PRIVATE } from '../_lib/private.js';
 import { CATALOG } from '../_lib/prompt.js';
 import { db, isTrainingId } from '../_lib/training-data.js';
-import { teamOf } from '../_lib/team.js';
 import { currentStaff, staffAuthEnabled, staffDenied } from '../_lib/staff-auth.js';
 
 const REAL = Object.keys(PRIVATE).filter((id) => id !== 'random' && PRIVATE[id].phrases?.length);
@@ -37,7 +36,7 @@ export async function onRequestGet({ request, env }) {
 export async function onRequestPost({ request, env }) {
   if (!checkAccess(request, env)) return fail(401, 'access', 'Неверный код команды');
   const staff = await currentStaff(request, env);
-  if (!staff && staffAuthEnabled(env)) return staffDenied();
+  if (!staff) return staffDenied();
   let body;
   try { body = await readJson(request, 50_000); } catch { return fail(400, 'bad_request', 'Некорректный запрос'); }
   const sid = String(body.sid || '');
@@ -51,8 +50,7 @@ export async function onRequestPost({ request, env }) {
   const step = Math.max(0, Math.min(200, parseInt(body.step, 10) || 0));
   const seconds = Math.max(0, Math.min(3600, Number(body.seconds) || 0));
   const source = ['voice', 'typed', 'mixed', 'skip'].includes(body.source) ? body.source : 'typed';
-  const manager = staff ? staff.name : String(body.manager || '').slice(0, 120);
-  const team = staff ? staff.team : String(body.team || '').slice(0, 20) || teamOf(env, manager);
+  const { name: manager, team } = staff;
   const trainer = String(body.trainer || id).slice(0, 40);
 
   try {

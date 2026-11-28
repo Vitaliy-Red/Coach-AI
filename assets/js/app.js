@@ -34,6 +34,10 @@ init();
 
 async function init() {
   store.resetLegacyHistory();
+  if (location.hostname === 'superjob-coach.pages.dev') {
+    location.replace('https://red-coach.pages.dev/' + location.hash);
+    return;
+  }
   $('#who').addEventListener('click', () => {
     if (state.dict || (state.session && !state.session.ended)) {
       toast('Завершите тренировку перед сменой сотрудника.');

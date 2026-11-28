@@ -9,7 +9,3 @@ export function staffConfig(env) {
     };
   } catch { return { signingKey: '', teams: [], leaders: [] }; }
 }
-
-export function teamOf(env, name) {
-  return staffConfig(env).teams.find((team) => team.members.includes(name) || team.lead === name)?.id || '';
-}
