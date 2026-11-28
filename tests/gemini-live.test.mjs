@@ -67,6 +67,7 @@ test('direct socket preserves the browser audio, transcript and call completion 
   assert.equal(new URL(requests[0].url).hostname, 'generativelanguage.googleapis.com');
   assert.equal(new URL(requests[0].url).searchParams.get('key'), 'test-key');
   assert.equal(requests[0].options.headers.Upgrade, 'websocket');
+  assert.equal(requests[0].options.redirect, 'manual');
   assert.deepEqual(events, []);
   const config = upstream.sent[0].setup;
   assert.equal(config.model, 'models/gemini-3.8-live');

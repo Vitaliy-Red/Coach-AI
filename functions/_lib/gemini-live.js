@@ -232,7 +232,7 @@ export function serveGeminiLive({
       const endpoint = new URL(ENDPOINT);
       endpoint.searchParams.set('key', key);
       const response = await fetcher(endpoint.href, {
-        headers: { Upgrade: 'websocket' }, redirect: 'error', signal: connection.controller.signal,
+        headers: { Upgrade: 'websocket' }, redirect: 'manual', signal: connection.controller.signal,
       });
       const socket = response.webSocket;
       if (live !== connection) {
