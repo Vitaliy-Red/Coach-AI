@@ -1,7 +1,8 @@
 import { checkAccess, fail, json, readJson } from '../_lib/http.js';
 import { currentStaff, staffDenied } from '../_lib/staff-auth.js';
 import { db } from '../_lib/training-data.js';
-import { REWARDS, RULES, REQUEST_ID, rewardDay, rewardPoints } from '../_lib/rewards.js';
+import { REWARDS, RULES } from '../../assets/js/reward-rules.js';
+import { REQUEST_ID, rewardDay, rewardPoints } from '../_lib/rewards.js';
 
 export async function onRequest({ request, env }) {
   if (!['GET', 'POST'].includes(request.method)) return fail(405, 'method', 'Метод не поддерживается.');
