@@ -339,6 +339,17 @@ input:focus, textarea:focus { border-color: var(--green); }
 .howto p { font-size: 18px; }
 .box { border: 2px solid var(--line); border-radius: var(--r); padding: 24px; }
 .box h2 { font-size: 22px; margin-bottom: 16px; }
+.reward-goal { display: flex; flex-wrap: wrap; gap: 16px 24px; align-items: center; justify-content: space-between; padding: 20px 24px; border-radius: var(--r); background: var(--mint); }
+.reward-goal progress { display: block; width: min(100%, 360px); margin: 8px 0; accent-color: var(--green-dark); }
+.reward-card { display: grid; gap: 10px; justify-items: start; align-content: start; }
+.reward-rules { margin-top: 14px; }
+.reward-rules ul { margin: 8px 0 8px 21px; }
+.reward-form { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; margin-top: 16px; }
+.reward-form label { display: grid; gap: 4px; font-weight: 600; max-width: 100%; }
+.reward-form input, .reward-form select { max-width: 100%; padding: 9px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--white); color: var(--text); font: inherit; }
+.reward-list { list-style: none; padding: 0; }
+.reward-list > li { display: flex; flex-wrap: wrap; gap: 8px 16px; justify-content: space-between; align-items: center; padding: 10px 0; }
+.reward-list > li + li { border-top: 1px solid var(--line); }
 .metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
 .metric { border: 2px solid var(--green); border-radius: var(--r-lg); padding: 18px 22px; text-align: center; }
 .metric b { font-size: 34px; line-height: 1.05; display: block; color: var(--text); }

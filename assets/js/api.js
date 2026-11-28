@@ -43,6 +43,8 @@ export const api = {
   login(code) { return call('/api/profile', { method: 'POST', body: { code } }); },
   analytics() { return call('/api/analytics', { admin: true }); },
   answers() { return call('/api/answers', { admin: true }); },
+  rewards(body) { return call('/api/rewards', { method: body ? 'POST' : 'GET', body }); },
+  rewardRequests(body) { return call('/api/rewards-admin', { method: body ? 'POST' : 'GET', body, admin: true }); },
   dictation(scenario, count) { return call(`/api/dictation?${new URLSearchParams({ scenario, count })}`); },
   saveAnswer(body) { return call('/api/dictation', { method: 'POST', body: { ...who(), ...body } }); },
   realtimeUrl({ scenario, level, sid }) {

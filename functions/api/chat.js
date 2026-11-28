@@ -3,14 +3,16 @@ import { json, fail, checkAccess, readJson, chatCompletion } from '../_lib/http.
 import { buildClientPrompt, resolveScenario, resolveGender, scenarioExists } from '../_lib/prompt.js';
 import { PRIVATE } from '../_lib/private.js';
 import { currentStaff, staffAuthEnabled, staffDenied } from '../_lib/staff-auth.js';
+import { confirmRewardTurn, recordRewardStart } from '../_lib/training-data.js';
 
 const END_MARK = /\[\s*конец\s+звонка\s*\]/i;
 
 // POST /api/chat — текстовый режим: следующая реплика клиента.
 // body: { scenario, level, gender?, messages: [{ role: 'manager'|'client', text }] }
-export async function onRequestPost({ request, env }) {
+export async function onRequestPost({ request, env, waitUntil }) {
   if (!checkAccess(request, env)) return fail(401, 'access', 'Неверный код команды');
-  if (staffAuthEnabled(env) && !await currentStaff(request, env)) return staffDenied();
+  const staff = await currentStaff(request, env);
+  if (staffAuthEnabled(env) && !staff) return staffDenied();
   const cfg = providerConfig(env);
   if (!cfg.text) return fail(503, 'config', 'Тренажёр не подключён: ' + (cfg.missing || []).join(', '));
 
@@ -44,6 +46,16 @@ export async function onRequestPost({ request, env }) {
     let reply = out.text;
     const ended = END_MARK.test(reply);
     reply = reply.replace(END_MARK, '').replace(/^["«]|["»]$/g, '').trim();
+    if (staff?.role === 'manager') {
+      const submitted = history.filter((turn) => turn.role === 'manager' && String(turn.text || '').trim()).length;
+      const event = !history.length && !ended ? recordRewardStart
+        : submitted > 0 && submitted <= 2 ? confirmRewardTurn : null;
+      if (event) {
+        const recorded = event(env, body.sid, staff, resolved);
+        if (waitUntil) waitUntil(recorded);
+        else await recorded;
+      }
+    }
     return json({ reply: reply || 'Алло?', ended, resolved });
   } catch (e) {
     return fail(502, 'llm', [401, 403, 429].includes(e.status) || cfg.text.ai ? e.message : 'Модель не ответила: ' + e.message);

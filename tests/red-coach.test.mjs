@@ -12,6 +12,10 @@ import { onRequestPost as evaluate } from '../functions/api/evaluate.js';
 import { onRequestGet as analytics } from '../functions/api/analytics.js';
 import { onRequestGet as publicTeam } from '../functions/api/team.js';
 import { onRequest as middleware } from '../functions/_middleware.js';
+import { onRequestPost as chat } from '../functions/api/chat.js';
+import { onRequest as rewards } from '../functions/api/rewards.js';
+import { onRequest as rewardAdmin } from '../functions/api/rewards-admin.js';
+import { rewardWeek, tallyRewards } from '../functions/_lib/rewards.js';
 
 function testDb() {
   const sql = new DatabaseSync(':memory:');
@@ -252,4 +256,96 @@ test('a cited transfer confirmation uses the preceding request as context', asyn
   assert.equal(data.criteria.nextStep.score, 1);
   assert.equal(data.clientOutcome, 'связь с рекрутером согласована');
   assert.deepEqual(data.phases[0].evidence.map(({ role }) => role), ['manager', 'client']);
+});
+
+test('reward totals count distinct scenarios, retain past weeks, and use Moscow time', () => {
+  assert.equal(rewardWeek('2026-11-29T20:59:59Z'), '2026-11-23');
+  assert.equal(rewardWeek('2026-11-29T21:00:00Z'), '2026-11-30');
+  const scenarios = ['hh', 'hh', 'renewal', 'multicity', 'price', 'hh'];
+  const scores = [1, 3, 4, 4, 4, 2];
+  const rows = scenarios.map((scenario, index) => ({
+    scenario, level: 'medium', created_at: '2026-11-30T09:0' + index + ':00Z', score: scores[index], discovery: index > 0,
+  }));
+  const result = tallyRewards(rows, '2026-12-01T00:00:00Z');
+  assert.equal(result.earned, 65);
+  assert.deepEqual(result.weekly, { calls: 3, high: 3, discovery: 2, improvement: true, points: 65 });
+  const following = tallyRewards(rows, '2026-12-07T00:00:00Z');
+  assert.equal(following.earned, 65);
+  assert.equal(following.weekly.points, 0);
+});
+
+test('point accrual requires a server-confirmed training, keeps the first score, and scopes the owner', async () => {
+  const { env, sql } = testDb();
+  const a = await signIn(env);
+  const b = await signIn(env, 'Второй Сотрудник');
+  let grade = 4;
+  env.AI = { run: async (_model, { messages }) => ({ response: /Тренер|тренер/.test(messages[0].content)
+    ? JSON.stringify({ criteria: Object.fromEntries(['accept', 'handle', 'alternative', 'nextStep']
+      .map((key) => [key, { score: grade ? 1 : 0 }])) })
+    : 'Добрый день, слушаю.' }) };
+  const body = { ...sample, mode: 'text', level: 'medium', durationSec: 25, transcript: [
+    { role: 'client', text: 'Слушаю вас.' },
+    { role: 'manager', text: 'Здравствуйте, я Алексей, звоню по действующему размещению. Кого ищете сейчас и какая проблема с откликами?' },
+    { role: 'client', text: 'Ищем водителя, мало кандидатов с нужной категорией.' },
+    { role: 'manager', text: 'Могу предложить точечный пилот и сверить подходящие отклики в пятницу.' },
+  ] };
+  const another = { ...body, sid: 'rc1-without-start' };
+  assert.equal((await evaluate({ request: request('/api/evaluate', another, a), env })).status, 200);
+  assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM reward_results').get().n, 0);
+  const start = { sid: body.sid, scenario: body.scenario, level: body.level, messages: [] };
+  assert.equal((await chat({ request: request('/api/chat', start, a), env })).status, 200);
+  sql.prepare('UPDATE reward_starts SET started_at = ? WHERE id = ?').run(new Date(Date.now() - 30_000).toISOString(), body.sid);
+  const exchange = { ...start, messages: body.transcript.slice(0, 2) };
+  assert.equal((await chat({ request: request('/api/chat', exchange, a), env })).status, 200);
+  assert.equal((await evaluate({ request: request('/api/evaluate', body, a), env })).status, 200);
+  grade = 0;
+  assert.equal((await evaluate({ request: request('/api/evaluate', body, a), env })).status, 200);
+  assert.equal(sql.prepare('SELECT score FROM reward_results').get().score, 4);
+  assert.equal((await (await rewards({ request: request('/api/rewards', null, a), env })).json()).balance, 15);
+  assert.equal((await (await rewards({ request: request('/api/rewards', null, b), env })).json()).balance, 0);
+});
+
+test('reward requests are atomic, idempotent and writable only by a leader in scope', async () => {
+  const { env, sql } = testDb();
+  const config = JSON.parse(env.STAFF_CONFIG);
+  config.leaders.push({ name: 'Другой Руководитель', teams: ['smb2'] });
+  env.STAFF_CONFIG = JSON.stringify(config);
+  const auth = await signIn(env);
+  const leaderCookie = async (name) => ({
+    Cookie: STAFF_COOKIE + '=' + await createStaffSession(env, staffProfile(env, name, '', 'leader')),
+  });
+  const leader = await leaderCookie('Тестовый Руководитель');
+  const outsider = await leaderCookie('Другой Руководитель');
+  await db(env);
+  const seed = sql.prepare('INSERT INTO reward_results VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
+  for (const [i, scenario] of ['hh', 'hh', 'renewal', 'multicity'].entries()) {
+    seed.run('seed-' + i, 'Тестовый Сотрудник', 'smb1', scenario, 'medium', `2026-11-09T09:0${i}:00Z`, i ? 4 : 1, i ? 1 : 0);
+  }
+  const future = new Date(Date.now() + 5 * 86400_000).toISOString().slice(0, 10);
+  const later = new Date(Date.now() + 6 * 86400_000).toISOString().slice(0, 10);
+  const submit = (body) => rewards({ request: request('/api/rewards', body, auth), env });
+  const review = (body, cookie) => rewardAdmin({ request: request('/api/rewards-admin', body, cookie), env });
+  const create = { id: crypto.randomUUID(), reward: 'leave-early', day: future };
+  const contenders = [create, { ...create, id: crypto.randomUUID(), day: later }];
+  const responses = await Promise.all(contenders.map(submit));
+  assert.deepEqual(responses.map(({ status }) => status).sort(), [200, 409]);
+  const accepted = contenders[responses.findIndex(({ status }) => status === 200)];
+  const pending = await (await submit(accepted)).json();
+  assert.equal(pending.requests.length, 1);
+  assert.equal(pending.reserved, 60);
+  assert.equal(pending.balance, 5);
+  const choice = { id: accepted.id, action: 'approve' };
+  assert.equal((await review(choice, auth)).status, 403);
+  assert.equal((await review(choice, outsider)).status, 409);
+  assert.equal((await (await review(null, outsider)).json()).requests.length, 0);
+  assert.equal((await review({ ...choice, action: 'reject' }, leader)).status, 200);
+  assert.equal((await (await submit(accepted)).json()).balance, 65);
+  const newRequest = { ...create, id: crypto.randomUUID(), reward: 'arrive-late' };
+  assert.equal((await submit(newRequest)).status, 200);
+  assert.equal((await review({ id: newRequest.id, action: 'approve' }, leader)).status, 200);
+  assert.equal((await review({ id: newRequest.id, action: 'approve' }, leader)).status, 409);
+  const final = await (await submit(newRequest)).json();
+  assert.equal(final.balance, 5);
+  assert.equal(final.reserved, 0);
+  assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM reward_requests').get().n, 2);
 });
