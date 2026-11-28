@@ -63,6 +63,8 @@ export async function onRequestPost({ request, env }) {
   }
 
   const result = normalize(parsed, id, body.mode, transcript);
+  meta.rewardEligible = staff?.role === 'manager' && ['voice', 'text'].includes(body.mode)
+    && ['manager', 'client'].every((role) => transcript.filter((turn) => turn.role === role).length >= 2);
   await saveResult(env, body.sid, meta, result, body.durationSec);
   return json(result);
 }

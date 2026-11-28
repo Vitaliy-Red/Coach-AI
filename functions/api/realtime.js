@@ -5,6 +5,7 @@ import { PRIVATE } from '../_lib/private.js';
 import { openGeminiBridge } from '../_lib/gemini-bridge.js';
 import { serveGeminiLive } from '../_lib/gemini-live.js';
 import { currentStaff, staffAuthEnabled } from '../_lib/staff-auth.js';
+import { confirmRewardTurn, isTrainingId, recordRewardStart } from '../_lib/training-data.js';
 
 // GET /api/realtime?scenario=hh&level=medium&code=... (WebSocket)
 // Реле между браузером и голосовым сервисом (протокол OpenAI Realtime; его же поддерживает Yandex AI Studio).
@@ -42,7 +43,8 @@ export async function onRequest(context) {
   const run = async () => {
     if (!checkAccess(request, env)) return fatal('access', 'Неверный код команды');
     const cfg = providerConfig(env);
-    if ((cfg.realtime?.direct || staffAuthEnabled(env)) && !await currentStaff(request, env))
+    const staff = await currentStaff(request, env);
+    if ((cfg.realtime?.direct || staffAuthEnabled(env)) && !staff)
       return fatal('staff', 'Выберите свой профиль и войдите с личным кодом.');
     if (!cfg.ok) return fatal('config', 'Голос не подключён: нет ' + cfg.missing.join(', '));
     const reqId = url.searchParams.get('scenario') || '';
@@ -53,9 +55,27 @@ export async function onRequest(context) {
 
     const sid = url.searchParams.get('sid') || '';
     const trace = /^[\w-]{8,64}$/.test(sid) ? sid : crypto.randomUUID();
+    const recordRewards = env.DB && staff?.role === 'manager' && isTrainingId(sid);
+    let recordedStart;
+    let confirmedTurn = false;
+    const recordTurn = () => {
+      if (!recordedStart || confirmedTurn) return;
+      confirmedTurn = true;
+      context.waitUntil(recordedStart.then(() => confirmRewardTurn(env, sid, staff, resolved)));
+    };
+    const relayEvent = (event) => {
+      if (recordRewards && event.type === 'coach.ready') {
+        recordedStart = recordRewardStart(env, sid, staff, resolved);
+        context.waitUntil(recordedStart);
+      }
+      if (event.type === 'conversation.item.input_audio_transcription.completed' && event.transcript?.trim()) {
+        recordTurn();
+      }
+      toClient(event);
+    };
     if (cfg.realtime.direct) {
       return serveGeminiLive({
-        server, toClient, fatal, trace, instructions, resolved: { ...resolved, gender },
+        server, toClient: relayEvent, fatal, trace, instructions, resolved: { ...resolved, gender },
         model: cfg.realtime.model, voice: cfg.realtime.voices[gender], key: env.GEMINI_API_KEY,
         maxCall: cfg.maxCall,
       });
@@ -124,7 +144,7 @@ export async function onRequest(context) {
       session: sessionConfig(cfg.realtime, { instructions, gender, tools: [END_CALL_TOOL] }),
     }));
 
-    toClient({
+    relayEvent({
       type: 'coach.ready',
       rate: cfg.realtime.rate,
       provider: cfg.provider,
@@ -138,6 +158,9 @@ export async function onRequest(context) {
       if (typeof data !== 'string') { toClient(data); return; }
       // Аудио пересылаем без разбора JSON — это экономит время процессора.
       const head = data.slice(0, 160);
+      if (!confirmedTurn && recordedStart && head.includes('"conversation.item.input_audio_transcription.completed"')) {
+        try { if (JSON.parse(data)?.transcript?.trim()) recordTurn(); } catch {}
+      }
       if (data.length < 200_000 && head.includes('"session.')) {
         try {
           const obj = JSON.parse(data);

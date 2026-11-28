@@ -38,6 +38,8 @@ export const store = {
   setCode(code) { write(K.code, code); },
   prefs() { return { level: 'medium', mode: 'text', subs: false, count: '6', ...read(K.prefs, {}) }; },
   setPrefs(p) { write(K.prefs, { ...this.prefs(), ...p }); },
+  rewardGoal() { return read('red-coach.reward-goal:' + this.profileKey(), ''); },
+  setRewardGoal(id) { write('red-coach.reward-goal:' + this.profileKey(), id); },
   history(owner = this.profileKey()) { return owner ? read(K.history + ':' + owner, []) : []; },
   get(id) { return this.history().find((x) => x.id === id) || null; },
   save(entry) {

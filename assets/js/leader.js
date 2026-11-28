@@ -24,7 +24,10 @@ export async function leaderPage() {
   let data;
   try {
     data = await api.analytics();
-    const answers = await api.answers();
+    const [answers, rewards] = await Promise.all([
+      api.answers(), data.db ? api.rewardRequests().catch((error) => ({ error: error.message })) : null,
+    ]);
+    data.rewards = rewards;
     if (requestProfile === store.profileKey()) answersData = answers;
   } catch (e) {
     if (location.hash !== '#/analytics' || requestProfile !== store.profileKey()) return;
@@ -114,7 +117,27 @@ function analyticsView(d) {
         <td>${p.last ? esc(fmtDate(p.last)) : '—'}</td></tr>`).join('')}</tbody>
     </table></div>
   </section>
+  ${rewardRequestsView(d)}
   ${answersView(d)}`;
+}
+
+function rewardRequestsView(data) {
+  if (!data.rewards) return '';
+  const { requests, today, error } = data.rewards;
+  const statuses = { pending: 'На согласовании', approved: 'Согласована', rejected: 'Отклонена', cancelled: 'Отменена', expired: 'Дата прошла' };
+  const list = (requests || []).filter((r) => teamFilter === 'all' || r.team === teamFilter);
+  return `<section class="section box" id="rewardRequests">
+    <h2>Заявки на награды</h2>
+    ${error ? `<p>${esc(error)}</p>` : list.length ? `<ul class="reward-list">${list.map((r) => `<li>
+      <div><b>${esc(r.manager)} · ${esc(r.reward_title)}</b>
+        <p>${esc(teamName(data, r.team))} · ${esc(r.day.split('-').reverse().join('.'))} · ${r.points} баллов · ${esc(statuses[r.status])}</p>
+      </div>
+      ${r.status === 'pending' ? `<div class="actions-row">
+        <button class="btn btn-primary btn-sm" data-reward-action="approve" data-id="${esc(r.id)}" ${r.day < today ? 'disabled' : ''}>Согласовать</button>
+        <button class="btn btn-outline btn-sm" data-reward-action="reject" data-id="${esc(r.id)}">Отклонить</button>
+      </div>` : ''}
+    </li>`).join('')}</ul>` : '<p class="muted">Заявок пока нет.</p>'}
+  </section>`;
 }
 
 // ---------- Режим «Фразы»: фраза клиента → что ответили менеджеры ----------
@@ -177,6 +200,26 @@ function bind(data) {
   };
   $$('[data-team]').forEach((b) => b.addEventListener('click', () => { teamFilter = b.dataset.team; redraw(); }));
   $$('[data-trainer]').forEach((b) => b.addEventListener('click', () => { trainerFilter = b.dataset.trainer; redraw(); }));
+  $$('[data-reward-action]').forEach((button) => button.addEventListener('click', async () => {
+    const { id, rewardAction: action } = button.dataset;
+    const entry = data.rewards?.requests.find((r) => r.id === id);
+    if (!entry) return;
+    const approve = action === 'approve';
+    const question = approve ? `Согласовать «${entry.reward_title}» на ${entry.day.split('-').reverse().join('.')}? Баллы будут списаны.`
+      : 'Отклонить заявку? Баллы снова станут доступны сотруднику.';
+    if (!window.confirm(question)) return;
+    const profile = store.profileKey();
+    button.disabled = true;
+    try {
+      data.rewards = await api.rewardRequests({ id, action });
+      if (location.hash === '#/analytics' && store.profileKey() === profile) {
+        redraw();
+        toast(approve ? 'Награда согласована' : 'Заявка отклонена');
+      }
+    } catch (error) {
+      if (location.hash === '#/analytics' && store.profileKey() === profile) toast(error.message, 'error');
+    } finally { button.disabled = false; }
+  }));
   $('#answersCsv')?.addEventListener('click', () => answersCsv(data));
 }
 

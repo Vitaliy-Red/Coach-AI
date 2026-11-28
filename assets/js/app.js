@@ -10,6 +10,7 @@ import { Dictation } from './dictation.js';
 import { SpeechInput, canDictate } from './speech.js';
 import { BrowserVoiceCall, canBrowserVoice } from './browservoice.js';
 import { newTrainingId } from './training-id.js';
+import { rewardsPage, showRewardGoal } from './rewards.js';
 
 const app = $('#app');
 const state = {
@@ -83,6 +84,7 @@ function renderWho() {
   const initials = name ? name.split(/\s+/).map((p) => p[0]).join('').slice(0, 2).toUpperCase() : '?';
   $('#who').innerHTML = `<span class="ava">${esc(initials)}</span><span>${esc(name || 'Кто вы?')}</span>`;
   $$('.nav .lead-only').forEach((a) => { a.hidden = !store.isLeader(); });
+  $('.nav [data-nav="rewards"]').hidden = !state.cfg.staffLogin || store.profile().role !== 'manager';
 }
 
 async function changeName(first = false) {
@@ -121,7 +123,7 @@ function route() {
   if (state.speech && parts[0] !== 'call') { state.speech.stop(true); state.speech = null; }
   if (state.dict && parts[0] !== 'd') { state.dict.abort(); state.dict = null; }
   stopMicTest();
-  const navKey = ['history', 'analytics'].includes(parts[0]) ? parts[0] : parts.length ? '' : 'home';
+  const navKey = ['history', 'analytics', 'rewards'].includes(parts[0]) ? parts[0] : parts.length ? '' : 'home';
   $$('.nav a').forEach((a) => a.classList.toggle('on', a.dataset.nav === navKey));
   if (parts[0] === 'analytics' || parts[0] === 'admin') {
     if (!store.isLeader()) return view(`<div class="empty"><h2>Аналитика для руководителей</h2><p class="muted">Выберите профиль руководителя для входа.</p></div>`);
@@ -133,6 +135,7 @@ function route() {
   if (parts[0] === 'd') { if (!state.dict) { location.hash = '#/'; return; } window.scrollTo(0, 0); return state.dict.mount(app); }
   if (parts[0] === 'r' && parts[1]) return view(resultView(parts[1]), bindResult);
   if (parts[0] === 'history') return view(historyView(), bindHistory);
+  if (parts[0] === 'rewards') return rewardsPage();
   return view(homeView(), bindHome);
 }
 
@@ -168,6 +171,7 @@ function homeView() {
     </div>
   </section>
   ${state.cfg.ready ? '' : `<div class="section">${configNote()}</div>`}
+  ${state.cfg.staffLogin && store.profile().role === 'manager' ? '<section class="section" id="rewardGoal" hidden></section>' : ''}
   <section class="section">
     <div class="steps">
       ${step(1, 'Выберите ситуацию', 'Разговор с рекрутером или поиск контакта ЛПР.')}
@@ -202,6 +206,7 @@ function card(s) {
 }
 
 function bindHome() {
+  showRewardGoal($('#rewardGoal'));
   $$('[data-filter]').forEach((b) => b.addEventListener('click', () => {
     state.filter = b.dataset.filter;
     const y = window.scrollY;
