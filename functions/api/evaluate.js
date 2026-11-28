@@ -79,10 +79,15 @@ function normalize(p, id, mode, transcript) {
   }
   const phases = reviewPhases(p.phases, id, mode, transcript);
   const discovery = phases.find(({ key }) => key === 'discovery');
+  const decision = phases.find(({ key }) => key === 'decision');
   const next = phases.find(({ key }) => key === 'nextStep');
-  const serviceResolved = findScenario(id)?.type === 'service' && next?.status === 'not_applicable'
-    && phases.some(({ key, status, evidence }) => key === 'decision' && status === 'met'
-      && evidence.some(({ role }) => role === 'client'));
+  const resolved = decision?.status === 'met' && decision.evidence.find(({ role }) => role === 'client');
+  const serviceResolved = findScenario(id)?.type === 'service' && p.clientOutcome === 'вопрос решён' && resolved;
+  if (serviceResolved && next && ['not_applicable', 'insufficient'].includes(next.status)) {
+    const comment = 'Клиент подтвердил решение вопроса в этом звонке.';
+    Object.assign(next, { status: 'not_applicable', comment, evidence: [resolved] });
+    criteria.nextStep = { score: 1, comment, quote: '' };
+  }
   if (discovery && ['partial', 'missed'].includes(discovery.status)) {
     criteria.handle = { score: 0, comment: discovery.comment, quote: '' };
   }
@@ -122,8 +127,12 @@ function reviewPhases(raw, id, mode, transcript) {
   return evaluationPhases(id, mode).flatMap(({ key, label }) => {
     const phase = raw.find((item) => item?.key === key);
     if (!phase) return [];
-    const indexes = new Set(Array.isArray(phase.turns) ? phase.turns.filter((n) => Number.isInteger(n) && n > 0 && n <= transcript.length) : []);
-    const evidence = Array.from(indexes).slice(0, 2).map((n) => {
+    const indexes = [...new Set(Array.isArray(phase.turns) ? phase.turns.filter((n) => Number.isInteger(n) && n > 0 && n <= transcript.length) : [])].slice(0, 2);
+    if (key === 'nextStep' && phase.status === 'met' && indexes.length === 1
+      && transcript[indexes[0] - 1].role === 'client' && transcript[indexes[0] - 2]?.role === 'manager') {
+      indexes.unshift(indexes[0] - 1);
+    }
+    const evidence = indexes.map((n) => {
       const { role, text, t } = transcript[n - 1];
       return { role, t, text: clean(text, 260) };
     });

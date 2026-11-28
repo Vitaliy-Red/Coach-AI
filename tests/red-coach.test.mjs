@@ -222,11 +222,11 @@ test('a service issue resolved during the call can earn full credit without anot
     assert.match(messages[1].content, /Уточнение причины обращения/);
     assert.doesNotMatch(messages[1].content, /Презентация решения/);
     return { response: JSON.stringify({
-      criteria: Object.fromEntries(['accept', 'handle', 'alternative', 'nextStep'].map((key) => [key, { score: 1 }])),
+      criteria: Object.fromEntries(['accept', 'handle', 'alternative', 'nextStep'].map((key) => [key, { score: key !== 'nextStep' ? 1 : 0 }])),
       mainError: 'нет', clientOutcome: 'вопрос решён',
       phases: [
         { key: 'decision', status: 'met', turns: [2] },
-        { key: 'nextStep', status: 'not_applicable', turns: [2] },
+        { key: 'nextStep', status: 'insufficient', turns: [] },
       ],
     }) };
   } };
@@ -234,4 +234,19 @@ test('a service issue resolved during the call can earn full credit without anot
   const data = await result.json();
   assert.equal(data.score, 4);
   assert.equal(data.phases[1].status, 'not_applicable');
+});
+
+test('a cited transfer confirmation uses the preceding request as context', async () => {
+  const { env } = testDb();
+  const transcript = [
+    { role: 'manager', text: 'Добрый день, я из сервиса вакансий. Соедините меня с тем, кто ведёт подбор персонала.' },
+    { role: 'client', text: 'Да, переключаю вас в отдел подбора.' },
+  ];
+  env.AI = { run: async () => ({ response: JSON.stringify({
+    criteria: { nextStep: { score: 1 } }, phases: [{ key: 'nextStep', status: 'met', turns: [2] }],
+  }) }) };
+  const result = await evaluate({ request: request('/api/evaluate', { scenario: 'find-recruiter', mode: 'text', transcript }, await signIn(env)), env });
+  const data = await result.json();
+  assert.equal(data.criteria.nextStep.score, 1);
+  assert.deepEqual(data.phases[0].evidence.map(({ role }) => role), ['manager', 'client']);
 });
