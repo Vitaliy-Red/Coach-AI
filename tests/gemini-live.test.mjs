@@ -64,8 +64,8 @@ test('direct socket preserves the browser audio, transcript and call completion 
   const { server, events, requests, opening } = fixture([{ webSocket: upstream }]);
   t.after(() => server.close(1000));
   await opening;
-  assert.equal(requests[0].url.hostname, 'generativelanguage.googleapis.com');
-  assert.equal(requests[0].url.searchParams.get('key'), 'test-key');
+  assert.equal(new URL(requests[0].url).hostname, 'generativelanguage.googleapis.com');
+  assert.equal(new URL(requests[0].url).searchParams.get('key'), 'test-key');
   assert.equal(requests[0].options.headers.Upgrade, 'websocket');
   assert.deepEqual(events, []);
   const config = upstream.sent[0].setup;
@@ -136,5 +136,14 @@ test('Google 429 never retries and an invalidated handle cannot reopen a dropped
   upstream.push({ sessionResumptionUpdate: { resumable: false } });
   upstream.close(1006);
   assert.equal(invalidated.requests.length, 1);
-  assert.equal(invalidated.errors[0][0], 'provider');
+  assert.equal(invalidated.errors[0][0], 'provider_ws_1006');
+});
+
+test('rejected upgrades report a safe region code without provider details', async () => {
+  const attempt = fixture([Response.json({
+    error: { status: 'FAILED_PRECONDITION', message: 'User location is not supported for the API use.' },
+  }, { status: 400 })]);
+  await attempt.opening;
+  assert.equal(attempt.errors[0][0], 'provider_region');
+  assert.doesNotMatch(attempt.errors[0][1], /FAILED_PRECONDITION|User location/);
 });

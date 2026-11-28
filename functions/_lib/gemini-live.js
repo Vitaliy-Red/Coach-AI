@@ -11,6 +11,14 @@ const OUTCOMES = new Set(END_CALL_TOOL.parameters.properties.outcome.enum);
 const { type: toolType, ...endCall } = END_CALL_TOOL;
 const decoder = new TextDecoder();
 
+function providerRejection(reason) {
+  if (/429|resource[_ ]exhausted|quota|rate limit/i.test(reason)) return 'quota';
+  if (/location is not supported|unsupported (?:country|region|location)|country is not supported|region is not supported/i.test(reason)) return 'region';
+  if (/api[_ ]key|unauthenticated|permission[_ ]denied/i.test(reason)) return 'auth';
+  if (/unknown name|invalid argument|invalid value|not supported for bidigeneratecontent|models\/.*not found/i.test(reason)) return 'setup';
+  return '';
+}
+
 // Gemini Live sends PCM and transcription in separate frames. Keep the browser's existing events stable.
 export function serveGeminiLive({
   server, toClient, fatal, trace, instructions, resolved, model, voice, key, maxCall,
@@ -57,13 +65,13 @@ export function serveGeminiLive({
     fatal(code, message);
   }
 
-  function lost() {
+  function lost(code = 'provider') {
     if (closingCall) {
       stop();
       server.close(1000, 'call complete');
       return;
     }
-    fail('provider', greeted
+    fail(code, greeted
       ? 'Связь с голосовой моделью прервалась. Продолжите разговор в резервном режиме.'
       : 'Голосовая модель не смогла начать звонок. Можно попробовать «Резервный голос» или «Диалог».');
   }
@@ -91,8 +99,11 @@ export function serveGeminiLive({
   function recover(connection, code, reason = '') {
     if (live !== connection) return;
     log('provider_closed', { code });
-    if (/429|resource[_ ]exhausted|quota|rate limit/i.test(reason)) return quota();
-    if (!RECOVERABLE_CLOSE.has(code) || !resume(connection)) lost();
+    const rejection = providerRejection(reason);
+    if (rejection === 'quota') return quota();
+    if (rejection || !RECOVERABLE_CLOSE.has(code) || !resume(connection)) {
+      lost(rejection ? 'provider_' + rejection : 'provider_ws_' + code);
+    }
   }
 
   function quota() {
@@ -118,10 +129,12 @@ export function serveGeminiLive({
     try { message = JSON.parse(typeof data === 'string' ? data : decoder.decode(data)); }
     catch { return; }
     if (!message || typeof message !== 'object') return;
-    if (message.error?.code === 429 || message.error?.status === 'RESOURCE_EXHAUSTED') return quota();
     if (message.error) {
-      log('provider_error', { code: Number(message.error.code) || 0 });
-      return lost();
+      const code = Number(message.error.code) || 0;
+      const rejection = providerRejection([message.error.status, message.error.message].join(' '));
+      if (code === 429 || rejection === 'quota') return quota();
+      log('provider_error', { code });
+      return lost('provider_' + (rejection || 'api_' + code));
     }
     if (message.setupComplete && !connection.ready) {
       clearTimeout(connection.openTimer);
@@ -213,12 +226,12 @@ export function serveGeminiLive({
     connection.openTimer = setTimeout(() => {
       if (live !== connection) return;
       log('setup_timeout');
-      lost();
+      lost('provider_setup_timeout');
     }, OPEN_TIMEOUT);
     try {
       const endpoint = new URL(ENDPOINT);
       endpoint.searchParams.set('key', key);
-      const response = await fetcher(endpoint, {
+      const response = await fetcher(endpoint.href, {
         headers: { Upgrade: 'websocket' }, redirect: 'error', signal: connection.controller.signal,
       });
       const socket = response.webSocket;
@@ -229,9 +242,11 @@ export function serveGeminiLive({
       }
       if (!socket) {
         log('upgrade_rejected', { status: response.status });
-        void response.body?.cancel().catch(() => {});
-        if (response.status === 429) return quota();
-        return lost();
+        const error = await response.json().catch(() => null);
+        if (live !== connection) return;
+        const rejection = providerRejection([error?.error?.status, error?.error?.message].join(' '));
+        if (response.status === 429 || rejection === 'quota') return quota();
+        return lost('provider_' + (rejection || 'http_' + response.status));
       }
       connection.socket = socket;
       socket.binaryType = 'arraybuffer';
@@ -259,7 +274,7 @@ export function serveGeminiLive({
     } catch {
       if (live === connection) {
         log('upgrade_failed');
-        lost();
+        lost('provider_transport');
       }
     }
   }
