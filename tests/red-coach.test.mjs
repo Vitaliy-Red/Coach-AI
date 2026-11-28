@@ -5,12 +5,13 @@ import { CATALOG } from '../assets/js/catalog.js';
 import { store } from '../assets/js/store.js';
 import { db, resetOldTrainingData } from '../functions/_lib/training-data.js';
 import { buildClientPrompt, resolveScenario, scenarioExists } from '../functions/_lib/prompt.js';
-import { staffCode, staffProfile, currentStaff, STAFF_COOKIE } from '../functions/_lib/staff-auth.js';
+import { staffCode, staffProfile, currentStaff, createStaffSession, STAFF_COOKIE } from '../functions/_lib/staff-auth.js';
 import { onRequestPost as profile } from '../functions/api/profile.js';
 import { onRequestPost as answer } from '../functions/api/dictation.js';
 import { onRequestPost as evaluate } from '../functions/api/evaluate.js';
 import { onRequestGet as analytics } from '../functions/api/analytics.js';
 import { onRequestGet as publicTeam } from '../functions/api/team.js';
+import { onRequest as middleware } from '../functions/_middleware.js';
 
 function testDb() {
   const sql = new DatabaseSync(':memory:');
@@ -36,7 +37,11 @@ function testDb() {
       }
     },
   };
-  return { sql, env: { DB, PROVIDER: 'gemini' } };
+  const STAFF_CONFIG = JSON.stringify({ signingKey: 'a'.repeat(64),
+    teams: [{ id: 'smb1', name: 'Учебная команда', lead: 'Тестовый Руководитель', members: ['Тестовый Сотрудник', 'Второй Сотрудник'] }],
+    leaders: [{ name: 'Тестовый Руководитель', teams: [] }],
+  });
+  return { sql, env: { DB, PROVIDER: 'gemini', STAFF_CONFIG } };
 }
 
 function request(path, body, headers) {
@@ -48,6 +53,10 @@ function request(path, body, headers) {
 }
 
 const sample = { sid: 'rc1-test-training', scenario: 'hh', step: 0, key: 'pickup', answer: 'Здравствуйте, хочу узнать ваши планы по подбору.' };
+
+async function signIn(env, name = 'Тестовый Сотрудник') {
+  return { Cookie: STAFF_COOKIE + '=' + await createStaffSession(env, staffProfile(env, name, 'smb1', 'manager')) };
+}
 
 test('the approved reset deletes old training rows and budget once, keeping new training rows', async () => {
   const { sql, env } = testDb();
@@ -82,12 +91,25 @@ test('profile changes isolate history and clear the stored analytics code', () =
   } finally { delete globalThis.localStorage; }
 });
 
+test('only the old production address blocks legacy writes and keeps the reset check available', async () => {
+  const next = () => new Response('active');
+  for (const [host, path, expected] of [
+    ['superjob-coach.pages.dev', '/api/dictation', 410],
+    ['superjob-coach.pages.dev', '/api/config', 200],
+    ['red-coach.pages.dev', '/api/dictation', 200],
+  ]) {
+    const result = await middleware({ request: new Request('https://' + host + path), next });
+    assert.equal(result.status, expected);
+  }
+});
+
 test('dictation confirms storage and a repeated submission updates one answer', async () => {
   const { sql, env } = testDb();
-  const post = (body, active = env) => answer({ request: request('/api/dictation', body), env: active });
-  assert.equal((await post(sample, {})).status, 503);
+  const staff = await signIn(env);
+  const post = (body, active = env, auth = staff) => answer({ request: request('/api/dictation', body, auth), env: active });
+  assert.equal((await post(sample, { ...env, DB: undefined })).status, 503);
   assert.equal((await (await post(sample)).json()).saved, true);
-  assert.equal((await post({ ...sample, manager: 'Другой сотрудник' })).status, 409);
+  assert.equal((await post(sample, env, await signIn(env, 'Второй Сотрудник'))).status, 409);
   assert.equal((await (await post({ ...sample, answer: 'Повторно отправленный ответ' })).json()).saved, true);
   const rows = sql.prepare('SELECT answer FROM answers').all();
   assert.equal(rows.length, 1);
@@ -96,10 +118,6 @@ test('dictation confirms storage and a repeated submission updates one answer', 
 
 test('only a verified employee owns the recorded answer and analytics requires a leader', async () => {
   const { sql, env } = testDb();
-  env.STAFF_CONFIG = JSON.stringify({ signingKey: 'a'.repeat(64),
-    teams: [{ id: 'smb1', name: 'Учебная команда', lead: 'Тестовый Руководитель', members: ['Тестовый Сотрудник'] }],
-    leaders: [{ name: 'Тестовый Руководитель', teams: [] }],
-  });
   const publicProfile = staffProfile(env, 'Тестовый Сотрудник', 'smb1', 'manager');
   const tryLogin = (code) => profile({ request: request('/api/profile', { code }), env });
   assert.equal((await tryLogin('wrong')).status, 401);
@@ -149,7 +167,7 @@ test('a sales evaluation cannot grant closing points when the discovery criterio
   const body = { ...sample, mode: 'voice', manager: 'Учебный тест', transcript: [
     { role: 'manager', text: 'Добрый день, звоню по поводу размещений. Купите сразу пакет на месяц, я отправлю предложение сегодня вечером и завтра наберу.' },
   ] };
-  const result = await evaluate({ request: request('/api/evaluate', body), env });
+  const result = await evaluate({ request: request('/api/evaluate', body, await signIn(env)), env });
   assert.equal(result.status, 200);
   const data = await result.json();
   assert.equal(data.score, 1);

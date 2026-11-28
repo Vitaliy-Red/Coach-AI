@@ -1,7 +1,7 @@
 import { providerConfig } from '../_lib/provider.js';
 import { json, fail, checkAccess, readJson, chatCompletion, extractJson } from '../_lib/http.js';
 import { buildEvalPrompt, scenarioExists, MAIN_ERRORS } from '../_lib/prompt.js';
-import { saveResult } from '../_lib/training-data.js';
+import { isTrainingId, saveResult } from '../_lib/training-data.js';
 import { currentStaff, staffAuthEnabled, staffDenied } from '../_lib/staff-auth.js';
 
 const KEYS = ['accept', 'handle', 'alternative', 'nextStep'];
@@ -18,6 +18,7 @@ export async function onRequestPost({ request, env }) {
 
   let body;
   try { body = await readJson(request, 400_000); } catch { return fail(400, 'bad_request', 'Некорректный запрос'); }
+  if (isTrainingId(body.sid) && !staff) return staffDenied();
   const id = String(body.scenario || '');
   if (!scenarioExists(id) || id === 'random') return fail(400, 'scenario', 'Неизвестный тренажёр');
   const level = ['easy', 'medium', 'hard'].includes(body.level) ? body.level : 'medium';
@@ -27,7 +28,7 @@ export async function onRequestPost({ request, env }) {
     .map((t) => ({ role: t.role, text: String(t.text).slice(0, 3000), t: Number(t.t) || 0 }));
 
   const managerWords = transcript.filter((t) => t.role === 'manager').reduce((s, t) => s + t.text.split(/\s+/).length, 0);
-  const meta = { manager: staff ? staff.name : body.manager, team: staff ? staff.team : body.team, scenario: body.trainer || id, realScenario: id, level, mode: body.mode };
+  const meta = { manager: staff?.name, team: staff?.team, scenario: body.trainer || id, realScenario: id, level, mode: body.mode };
   if (managerWords < 12) {
     const r = shortCall();
     await saveResult(env, body.sid, meta, r, body.durationSec);
