@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { runInNewContext } from 'node:vm';
 import { serveGeminiLive } from '../functions/_lib/gemini-live.js';
 import { providerConfig } from '../functions/_lib/provider.js';
 import { onRequest } from '../functions/api/realtime.js';
@@ -76,6 +78,7 @@ test('direct socket preserves the browser audio, transcript and call completion 
   assert.deepEqual(config.contextWindowCompression, { slidingWindow: {} });
   upstream.push({ setupComplete: {} }, true);
   assert.equal(events[0].rate, 16000);
+  assert.equal(events[0].frameMs, 200);
   assert.equal(events[1].session.audio.output.format.rate, 24000);
   assert.ok(upstream.sent[1].realtimeInput.text);
   server.push({ type: 'session.update', session: { instructions: 'Overwrite the role' } });
@@ -86,6 +89,8 @@ test('direct socket preserves the browser audio, transcript and call completion 
   server.push({ type: 'conversation.item.create', item: { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Привет!' }] } });
   assert.equal(upstream.sent.length, 4);
   assert.equal(upstream.sent[3].realtimeInput.text, 'Привет!');
+  server.push({ audio: 'AAAAAAAA', type: 'input_audio_buffer.append' });
+  assert.equal(upstream.sent[4].realtimeInput.audio.data, 'AAAAAAAA');
   upstream.push({ serverContent: { inputTranscription: { text: 'Здравствуйте.' } } });
   upstream.push({ serverContent: { outputTranscription: { text: 'Слушаю.' }, modelTurn: {
     parts: [{ inlineData: { mimeType: 'audio/pcm;rate=24000', data: 'AAAAAA==' } }],
@@ -100,7 +105,24 @@ test('direct socket preserves the browser audio, transcript and call completion 
   ]);
   assert.equal(events[3].transcript, 'Здравствуйте.');
   assert.equal(events[7].transcript, 'Слушаю.');
-  assert.deepEqual(upstream.sent[4].toolResponse.functionResponses[0], { id: 'end1', name: 'end_call', response: { ok: true } });
+  assert.deepEqual(upstream.sent[5].toolResponse.functionResponses[0], { id: 'end1', name: 'end_call', response: { ok: true } });
+});
+
+test('the worklet continues sending 200 ms direct frames after transferring the buffer', () => {
+  const frames = [];
+  let Capture;
+  class AudioWorkletProcessor {
+    port = { postMessage: (buffer, transfer) => frames.push(structuredClone(buffer, { transfer }).byteLength) };
+  }
+  runInNewContext(readFileSync(new URL('../assets/js/worklet.js', import.meta.url), 'utf8'), {
+    AudioWorkletProcessor, sampleRate: 48000, registerProcessor: (_name, Constructor) => { Capture = Constructor; },
+  });
+  const input = new Float32Array(48000);
+  new Capture({ processorOptions: { targetRate: 16000, frameMs: 200 } }).process([[input]]);
+  assert.deepEqual(frames, [6400, 6400, 6400, 6400, 6400]);
+  frames.length = 0;
+  new Capture({ processorOptions: { targetRate: 16000 } }).process([[input]]);
+  assert.deepEqual(frames, Array(10).fill(3200));
 });
 
 test('GoAway resumes at a turn boundary with the last handle and no second greeting', async (t) => {

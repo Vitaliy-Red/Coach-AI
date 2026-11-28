@@ -3,6 +3,8 @@ import { END_CALL_TOOL } from './prompt.js';
 const ENDPOINT = 'https://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent';
 const INPUT_RATE = 16000;
 const OUTPUT_RATE = 24000;
+const FRAME_MS = 200;
+const AUDIO_PREFIX = '{"type":"input_audio_buffer.append","audio":"';
 const OPEN_TIMEOUT = 15000;
 const GREETING_TIMEOUT = 20000;
 const RESUME_LIMIT = 2;
@@ -78,7 +80,7 @@ export function serveGeminiLive({
 
   function send(connection, message) {
     if (live !== connection || connection.socket?.readyState !== 1) return;
-    try { connection.socket.send(JSON.stringify(message)); }
+    try { connection.socket.send(typeof message === 'string' ? message : JSON.stringify(message)); }
     catch { recover(connection, 1006); }
   }
 
@@ -142,7 +144,7 @@ export function serveGeminiLive({
       if (!greeted) {
         greeted = true;
         log('ready');
-        toClient({ type: 'coach.ready', rate: INPUT_RATE, provider: 'gemini', maxCall, resolved });
+        toClient({ type: 'coach.ready', rate: INPUT_RATE, frameMs: FRAME_MS, provider: 'gemini', maxCall, resolved });
         toClient({ type: 'session.updated', session: { audio: {
           input: { format: { type: 'audio/pcm', rate: INPUT_RATE } },
           output: { format: { type: 'audio/pcm', rate: OUTPUT_RATE } },
@@ -279,15 +281,21 @@ export function serveGeminiLive({
     }
   }
 
+  function forwardAudio(connection, audio) {
+    if (typeof audio !== 'string' || audio.length % 4 !== 0 || !/^[A-Za-z0-9+/]+={0,2}$/.test(audio)) return;
+    send(connection, '{"realtimeInput":{"audio":{"data":"' + audio + '","mimeType":"audio/pcm;rate=' + INPUT_RATE + '"}}}');
+  }
+
   server.addEventListener('message', ({ data }) => {
     const connection = live;
     if (!connection?.ready || closingCall || typeof data !== 'string' || data.length > 32768) return;
+    // Microphone frames use a fixed JSON envelope. Avoid parsing and serializing each packet.
+    if (data.startsWith(AUDIO_PREFIX) && data.endsWith('"}')) {
+      return forwardAudio(connection, data.slice(AUDIO_PREFIX.length, -2));
+    }
     let message;
     try { message = JSON.parse(data); } catch { return; }
-    if (message?.type === 'input_audio_buffer.append' && typeof message.audio === 'string'
-      && message.audio.length % 4 === 0 && /^[A-Za-z0-9+/]+={0,2}$/.test(message.audio)) {
-      send(connection, { realtimeInput: { audio: { data: message.audio, mimeType: 'audio/pcm;rate=' + INPUT_RATE } } });
-    }
+    if (message?.type === 'input_audio_buffer.append') return forwardAudio(connection, message.audio);
     if (message?.type !== 'conversation.item.create') return;
     const item = message.item;
     if (item?.type !== 'message' || item.role !== 'user' || !Array.isArray(item.content)
