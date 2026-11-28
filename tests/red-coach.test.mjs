@@ -174,3 +174,64 @@ test('a sales evaluation cannot grant closing points when the discovery criterio
   assert.equal(data.mainError, 'не выявил потребность');
   assert.equal(sql.prepare('SELECT score FROM sessions').get().score, 1);
 });
+
+test('detailed reviews ground timecodes in the transcript and reject a one-sided follow-up', async () => {
+  const { env, sql } = testDb();
+  const transcript = [
+    { role: 'manager', text: 'Добрый день, я Алексей. Звоню по текущему размещению. Кого сейчас нужно найти и что мешает?', t: 1 },
+    { role: 'client', text: 'Двух водителей до пятницы, откликов почти нет.', t: 12 },
+    { role: 'manager', text: 'Предлагаю проверить продвижение вакансии водителя. Я вышлю письмо завтра.', t: 20 },
+  ];
+  env.AI = { run: async (_model, { messages }) => {
+    assert.match(messages[1].content, /"turn":2,"time":"00:12","speaker":"Клиент"/);
+    assert.match(messages[1].content, /Подробный разбор по этапам/i);
+    return { response: JSON.stringify({
+      criteria: { accept: { score: 1, quote: transcript[0].text }, handle: { score: 1, quote: 'Выдуманная цитата' },
+        alternative: { score: 1 }, nextStep: { score: 1 } },
+      clientOutcome: 'КП на почту', mainError: 'нет',
+      phases: [
+        { key: 'nextStep', status: 'met', turns: [3, 99], comment: 'Письмо согласовано' },
+        { key: 'discovery', status: 'met', turns: [1, 2], comment: 'Клиент назвал вакансию и срок.' },
+        { key: 'objection', status: 'not_applicable', turns: [] },
+        { key: 'extra', status: 'met', turns: [2] },
+      ],
+    }) };
+  } };
+  const result = await evaluate({ request: request('/api/evaluate', { ...sample, mode: 'voice', transcript }, await signIn(env)), env });
+  assert.equal(result.status, 200);
+  const data = await result.json();
+  assert.equal(data.score, 3);
+  assert.equal(data.criteria.accept.quote, transcript[0].text);
+  assert.equal(data.criteria.handle.quote, '');
+  assert.equal(data.criteria.nextStep.score, 0);
+  assert.equal(data.clientOutcome, 'без итога');
+  assert.deepEqual(data.phases.map(({ key, status }) => [key, status]), [
+    ['discovery', 'met'], ['objection', 'not_applicable'], ['nextStep', 'insufficient'],
+  ]);
+  assert.deepEqual(data.phases[0].evidence[1], transcript[1]);
+  assert.equal(sql.prepare('SELECT score FROM sessions').get().score, 3);
+});
+
+test('a service issue resolved during the call can earn full credit without another contact', async () => {
+  const { env } = testDb();
+  const transcript = [
+    { role: 'manager', text: 'Позвонил по доступу. Для какой задачи вам сейчас нужен кабинет? Проверьте новую ссылку для входа.' },
+    { role: 'client', text: 'Нужно открыть подбор кандидатов. Новая ссылка работает, проблема решена.' },
+  ];
+  env.AI = { run: async (_model, { messages }) => {
+    assert.match(messages[1].content, /Уточнение причины обращения/);
+    assert.doesNotMatch(messages[1].content, /Презентация решения/);
+    return { response: JSON.stringify({
+      criteria: Object.fromEntries(['accept', 'handle', 'alternative', 'nextStep'].map((key) => [key, { score: 1 }])),
+      mainError: 'нет', clientOutcome: 'вопрос решён',
+      phases: [
+        { key: 'decision', status: 'met', turns: [2] },
+        { key: 'nextStep', status: 'not_applicable', turns: [2] },
+      ],
+    }) };
+  } };
+  const result = await evaluate({ request: request('/api/evaluate', { scenario: 'access', mode: 'text', transcript }, await signIn(env)), env });
+  const data = await result.json();
+  assert.equal(data.score, 4);
+  assert.equal(data.phases[1].status, 'not_applicable');
+});
