@@ -325,6 +325,11 @@ input:focus, textarea:focus { border-color: var(--green); }
 .mark.no { border: 2px solid var(--red); color: var(--red); }
 .crit-card h3 { font-size: 18px; }
 .crit-card .cq { color: var(--table); font-size: 15px; border-left: 3px solid var(--c5); padding-left: 12px; }
+.review-steps { display: grid; gap: 16px; list-style: none; padding: 0; }
+.review-steps li + li { border-top: 1px solid var(--line); padding-top: 16px; }
+.review-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 6px; }
+.review-heading h3 { font-size: 18px; margin-right: auto; }
+.review-steps blockquote { margin: 8px 0 0; padding-left: 12px; border-left: 3px solid var(--c5); color: var(--table); font-size: 15px; overflow-wrap: anywhere; }
 .two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--gap); }
 .err-card { border: 2px solid var(--red); border-radius: var(--r); padding: 22px 24px; }
 .err-card h3 { color: var(--red); font-size: 15px; letter-spacing: .06em; text-transform: uppercase; margin-bottom: 6px; }

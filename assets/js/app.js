@@ -637,9 +637,9 @@ function resultView(id) {
   const metricsHtml = dict ? dictMetrics(e) : `
     <section class="section"><div class="metrics">
       <div class="metric"><b class="ext">${fmtTime(m.duration)}</b><span>длительность</span></div>
-      <div class="metric ${m.share > 65 ? 'warn' : ''}"><b class="ext">${m.share}%</b><span>ваша доля речи${m.share > 65 ? ' — много' : ''}</span></div>
-      <div class="metric"><b class="ext">${m.questions}</b><span>${plural(m.questions, 'вопрос', 'вопроса', 'вопросов')} клиенту</span></div>
-      <div class="metric ${m.longest > 50 ? 'warn' : ''}"><b class="ext">${m.longest}</b><span>слов в самом длинном монологе</span></div>
+      <div class="metric"><b class="ext">${m.share}%</b><span>ваша доля слов</span></div>
+      <div class="metric"><b class="ext">${m.questions}</b><span>${plural(m.questions, 'вопрос', 'вопроса', 'вопросов')} по расшифровке</span></div>
+      <div class="metric"><b class="ext">${m.longest}</b><span>слов в вашей самой длинной реплике</span></div>
     </div></section>`;
   const transcriptHtml = `
     <section class="section box"><details class="tr" ${ev ? '' : 'open'}><summary>${dict ? 'Фразы клиента и ваши ответы' : 'Расшифровка звонка'}</summary><div class="subs">${e.transcript.map(lineHtml).join('')}</div></details></section>`;
@@ -694,11 +694,12 @@ function resultView(id) {
       <div class="score"><div class="big ext">${ev.score}<small> / 4</small></div><div class="lbl">${plural(ev.score, 'критерий выполнен', 'критерия выполнено', 'критериев выполнено')}</div></div>
       <div class="summary-card">
         <div class="tags">${tags}${outcome}</div>
-        <h1>${esc(dict ? dictVerdict(ev.score) : verdict(ev.score))}</h1>
+        <h1>${esc(ev.short ? 'Мало данных для разбора' : dict ? dictVerdict(ev.score) : verdict(ev.score))}</h1>
         <p>${esc(ev.summary || '')}</p>
       </div>
     </div>
     <section class="section crit">${crit}</section>
+    ${phasesHtml(ev.phases)}
     <section class="section two">
       ${ev.mainError && ev.mainError !== 'нет'
         ? `<div class="err-card"><h3>Главная ошибка</h3><p>${esc(cap(ev.mainError))}</p>${ERROR_HINTS[ev.mainError] ? `<p class="muted" style="font-size:16px;font-weight:400;margin-top:8px">${esc(ERROR_HINTS[ev.mainError])}</p>` : ''}</div>`
@@ -710,6 +711,22 @@ function resultView(id) {
       <div class="box"><h2>Что получилось</h2>${ev.strengths?.length ? `<ul class="lineup">${li(ev.strengths)}</ul>` : '<p class="muted">Пока нечего отметить — следующий звонок покажет.</p>'}</div>
     </section>
     ${metricsHtml}${transcriptHtml}${actions}`;
+}
+
+const PHASE_LABELS = {
+  met: 'Выполнен', partial: 'Частично', missed: 'Упущен',
+  not_applicable: 'Не требовался', insufficient: 'Недостаточно данных',
+};
+
+function phasesHtml(phases) {
+  if (!Array.isArray(phases) || !phases.length) return '';
+  return `<section class="section box"><h2>Разбор по этапам</h2><ol class="review-steps">
+    ${phases.map((phase) => `<li>
+      <div class="review-heading"><h3>${esc(phase.label)}</h3><span class="tag ${phase.status === 'met' ? 'tag-mint' : ''}">${esc(PHASE_LABELS[phase.status] || PHASE_LABELS.insufficient)}</span></div>
+      <p>${esc(phase.comment)}</p>
+      ${(phase.evidence || []).map(({ role, t, text }) => `<blockquote><b>${role === 'manager' ? 'Вы' : 'Клиент'} · ${fmtTime(t)}</b> ${esc(text)}</blockquote>`).join('')}
+    </li>`).join('')}
+  </ol></section>`;
 }
 
 function cap(s) { return s ? s[0].toUpperCase() + s.slice(1) : s; }
