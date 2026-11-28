@@ -188,7 +188,7 @@ test('detailed reviews ground timecodes in the transcript and reject a one-sided
     return { response: JSON.stringify({
       criteria: { accept: { score: 1, quote: transcript[0].text }, handle: { score: 1, quote: 'Выдуманная цитата' },
         alternative: { score: 1 }, nextStep: { score: 1 } },
-      clientOutcome: 'КП на почту', mainError: 'нет',
+      clientOutcome: 'КП на почту', mainError: 'нет', howTo: '«Могу дать скидку 20 % при продлении»',
       phases: [
         { key: 'nextStep', status: 'met', turns: [3, 99], comment: 'Письмо согласовано' },
         { key: 'discovery', status: 'met', turns: [1, 2], comment: 'Клиент назвал вакансию и срок.' },
@@ -205,6 +205,8 @@ test('detailed reviews ground timecodes in the transcript and reject a one-sided
   assert.equal(data.criteria.handle.quote, '');
   assert.equal(data.criteria.nextStep.score, 0);
   assert.equal(data.clientOutcome, 'без итога');
+  assert.doesNotMatch(data.howTo, /20|скидк/);
+  assert.match(data.howTo, /уточню условия/i);
   assert.deepEqual(data.phases.map(({ key, status }) => [key, status]), [
     ['discovery', 'met'], ['objection', 'not_applicable'], ['nextStep', 'insufficient'],
   ]);
@@ -248,5 +250,6 @@ test('a cited transfer confirmation uses the preceding request as context', asyn
   const result = await evaluate({ request: request('/api/evaluate', { scenario: 'find-recruiter', mode: 'text', transcript }, await signIn(env)), env });
   const data = await result.json();
   assert.equal(data.criteria.nextStep.score, 1);
+  assert.equal(data.clientOutcome, 'связь с рекрутером согласована');
   assert.deepEqual(data.phases[0].evidence.map(({ role }) => role), ['manager', 'client']);
 });

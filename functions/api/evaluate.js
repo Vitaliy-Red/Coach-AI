@@ -7,8 +7,10 @@ import { evaluationPhases } from '../../assets/js/evaluation.js';
 import { findScenario } from '../../assets/js/catalog.js';
 
 const KEYS = ['accept', 'handle', 'alternative', 'nextStep'];
+const ROUTED = 'связь с рекрутером согласована';
 const OUTCOMES = ['оплата', 'тест', 'перезвон с датой', 'КП на почту', 'отказ', 'вопрос решён', 'без итога'];
 const ASSESSED = new Set(['met', 'partial', 'missed']);
+const OFFER_AMOUNT = /\d+(?:[.,]\d+)?\s*(?:[%₽$€]|руб|процент|тыс)/iu;
 
 // POST /api/evaluate — разбор звонка по 4 критериям.
 // body: { scenario, level, durationSec, transcript: [{ role: 'manager'|'client', text, t }] }
@@ -106,17 +108,23 @@ function normalize(p, id, mode, transcript) {
   if (missedDiscovery) mainError = 'не выявил потребность';
   if (score === 4) mainError = 'нет';
   if (score < 4 && mainError === 'нет') mainError = guessError(criteria);
-  const outcome = unconfirmedNext && ['перезвон с датой', 'КП на почту'].includes(p.clientOutcome) ? 'без итога' : p.clientOutcome;
+  let outcome = OUTCOMES.includes(p.clientOutcome) ? p.clientOutcome : 'без итога';
+  if (unconfirmedNext && ['перезвон с датой', 'КП на почту'].includes(outcome)) outcome = 'без итога';
+  if (id === 'find-recruiter' && next?.status === 'met' && criteria.nextStep.score) outcome = ROUTED;
+  let howTo = clean(p.howTo, 600).replace(/^["«“]|["»”]$/g, '');
+  if (OFFER_AMOUNT.test(howTo)) {
+    howTo = 'Уточню условия под вашу задачу и вернусь с предложением. Когда вам будет удобно его обсудить?';
+  }
   return {
     score,
     max: 4,
     criteria,
     mainError,
-    howTo: clean(p.howTo, 600),
+    howTo,
     summary: clean(p.summary, 600),
     strengths: list(p.strengths, 2),
     workOn: list(p.workOn, 3),
-    clientOutcome: OUTCOMES.includes(outcome) ? outcome : 'без итога',
+    clientOutcome: outcome,
     objectionsHeard: list(p.objectionsHeard, 4),
     ...(phases.length ? { phases } : {}),
   };
