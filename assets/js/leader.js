@@ -86,6 +86,7 @@ function analyticsView(d) {
     <div><h1 style="font-size:40px">Аналитика тренировок</h1><p class="muted">Баллы — по тренировкам с разбором. Ответы на фразы клиентов — ниже.</p></div>
   </div>
   <div class="chips" role="group" aria-label="Команда" style="margin-bottom:24px">${chips.map(([id, name]) => `<button class="chip ${teamFilter === id ? 'on' : ''}" data-team="${id}">${esc(name)}</button>`).join('')}</div>
+  ${rewardRequestsView(d)}
   <div class="stats">
     <div class="kpi"><b class="ext">${count}</b><span>${plural(count, 'тренировка', 'тренировки', 'тренировок')} с разбором</span></div>
     <div class="kpi"><b class="ext">${avg === null ? '—' : num(avg)}</b><span>средний балл из 4</span></div>
@@ -117,7 +118,6 @@ function analyticsView(d) {
         <td>${p.last ? esc(fmtDate(p.last)) : '—'}</td></tr>`).join('')}</tbody>
     </table></div>
   </section>
-  ${rewardRequestsView(d)}
   ${answersView(d)}`;
 }
 

@@ -342,8 +342,10 @@ input:focus, textarea:focus { border-color: var(--green); }
 .reward-goal { display: flex; flex-wrap: wrap; gap: 16px 24px; align-items: center; justify-content: space-between; padding: 20px 24px; border-radius: var(--r); background: var(--mint); }
 .reward-goal progress { display: block; width: min(100%, 360px); margin: 8px 0; accent-color: var(--green-dark); }
 .reward-card { display: grid; gap: 10px; justify-items: start; align-content: start; }
-.reward-rules { margin-top: 14px; }
-.reward-rules ul { margin: 8px 0 8px 21px; }
+.reward-rules .lineup { margin: 8px 0 16px; }
+.reward-rules .lineup li { justify-content: flex-start; gap: 12px; }
+.reward-rules .lineup li b { flex-shrink: 0; }
+.reward-rules p + p { margin-top: 8px; }
 .reward-form { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; margin-top: 16px; }
 .reward-form label { display: grid; gap: 4px; font-weight: 600; max-width: 100%; }
 .reward-form input, .reward-form select { max-width: 100%; padding: 9px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--white); color: var(--text); font: inherit; }
@@ -409,14 +411,14 @@ tr.click:hover td { background: var(--soft); }
 @media (max-width: 720px) {
   .wrap { padding-left: 18px; padding-right: 18px; }
   main.wrap { padding-top: 20px; }
-  .brand > span:last-child { display: none; }
-  .top .wrap { height: 64px; gap: 12px; }
+  .top .wrap { height: auto; min-height: 64px; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; padding-top: 8px; padding-bottom: 8px; }
+  .nav { order: 1; flex: 1 0 100%; flex-wrap: wrap; margin: 0; }
   .brand small { display: none; }
   .nav a { padding: 8px 10px; font-size: 14px; white-space: nowrap; }
   .nav .long { display: none; }
   .nav .short { display: inline; }
   .who span:not(.ava) { display: none; }
-  .who { padding: 4px; }
+  .who { padding: 4px 10px; }
   .hero { padding: 28px; border-radius: var(--r); }
   .kpi { border-radius: var(--r); }
   .steps, .grid, .crit, .two, .stats { grid-template-columns: minmax(0, 1fr); }
