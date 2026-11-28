@@ -81,9 +81,9 @@ export class VoiceCall {
   state(kind, text) { this.on.onState?.(kind, text); }
   now() { return this.t0 ? (performance.now() - this.t0) / 1000 : 0; }
 
-  setupCapture(rate) {
+  setupCapture(rate, frameMs = 100) {
     this.rate = rate;
-    this.worklet = new AudioWorkletNode(this.ctx, 'pcm-capture', { processorOptions: { targetRate: rate } });
+    this.worklet = new AudioWorkletNode(this.ctx, 'pcm-capture', { processorOptions: { targetRate: rate, frameMs } });
     this.worklet.port.onmessage = (e) => {
       if (this.muted || this.reconnecting || !this.ws || this.ws.readyState !== 1) return;
       this.ws.send(JSON.stringify({ type: 'input_audio_buffer.append', audio: toBase64(e.data) }));
@@ -106,7 +106,7 @@ export class VoiceCall {
       this.resolved = ev.resolved || null;
       this.outRate = ev.rate || 16000;
       this.maxCall = ev.maxCall || 900;
-      this.setupCapture(ev.rate || 16000);
+      this.setupCapture(ev.rate || 16000, ev.frameMs === 200 ? 200 : 100);
       this.state('ringing', 'Гудки…');
       return;
     }

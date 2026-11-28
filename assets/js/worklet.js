@@ -1,11 +1,13 @@
-// Захват микрофона: перевод в 16-битный PCM нужной частоты, порции по 100 мс.
+// Захват микрофона: перевод в 16-битный PCM нужной частоты, порции по 100 или 200 мс.
 // Работает в AudioWorklet (отдельный аудиопоток браузера).
 
 class PcmCapture extends AudioWorkletProcessor {
   constructor(options) {
     super();
     this.alive = true;
-    this.configure((options.processorOptions || {}).targetRate || 16000);
+    const { targetRate = 16000, frameMs = 100 } = options.processorOptions || {};
+    this.frameMs = frameMs;
+    this.configure(targetRate);
     this.port.onmessage = (e) => {
       const m = e.data || {};
       if (m.type === 'rate') this.configure(m.rate);
@@ -14,7 +16,6 @@ class PcmCapture extends AudioWorkletProcessor {
   }
 
   configure(rate) {
-    this.target = rate;
     this.step = sampleRate / rate; // сколько входных отсчётов на один выходной
     this.t = 0; // позиция следующего выходного отсчёта относительно начала блока
     this.prev = 0;
@@ -23,7 +24,8 @@ class PcmCapture extends AudioWorkletProcessor {
     this.ring = new Float32Array(this.win);
     this.ri = 0;
     this.sum = 0;
-    this.out = new Int16Array(Math.round(rate / 10));
+    this.frameSamples = Math.round(rate * this.frameMs / 1000);
+    this.out = new Int16Array(this.frameSamples);
     this.n = 0;
   }
 
@@ -39,7 +41,7 @@ class PcmCapture extends AudioWorkletProcessor {
     this.out[this.n++] = s < 0 ? s * 0x8000 : s * 0x7fff;
     if (this.n === this.out.length) {
       this.port.postMessage(this.out.buffer, [this.out.buffer]);
-      this.out = new Int16Array(Math.round(this.target / 10));
+      this.out = new Int16Array(this.frameSamples);
       this.n = 0;
     }
   }

@@ -6,6 +6,7 @@
 //   PROVIDER=openai, OPENAI_API_KEY
 // Вариант C — Gemini Live через мост (бесплатно через AI Studio API Key):
 //   PROVIDER=gemini, GEMINI_BRIDGE_URL=https://voxlive-backend-82zq.onrender.com
+//   GEMINI_LIVE_DIRECT=1 включает прямой голосовой канал. Секреты: GEMINI_API_KEY и STAFF_CONFIG.
 // Необязательно: ACCESS_CODE (код команды), REALTIME_MODEL, LLM_MODEL, EVAL_MODEL,
 //   VOICE_FEMALE, VOICE_MALE, VOICE_ROLE, MAX_CALL_SECONDS, YANDEX_TRANSCRIPTION.
 //
@@ -119,6 +120,8 @@ function voiceConfig(env = {}) {
   }
 
   if (provider === 'gemini') {
+    const direct = env.GEMINI_LIVE_DIRECT === '1';
+    const missing = direct && !env.GEMINI_API_KEY ? ['GEMINI_API_KEY'] : [];
     const bridgeBase = (env.GEMINI_BRIDGE_URL || 'https://voxlive-backend-82zq.onrender.com')
       .trim()
       .replace(/\/$/, '')
@@ -127,7 +130,8 @@ function voiceConfig(env = {}) {
     const rtModel = env.REALTIME_MODEL || 'gemini-3.8-live';
     return {
       provider,
-      ok: true,
+      ok: !missing.length,
+      missing,
       maxCall,
       realtime: {
         url: `${bridgeBase}/api/coach-realtime`,
@@ -139,6 +143,7 @@ function voiceConfig(env = {}) {
         transcriptionModel: '',
         transcription: true,
         flavor: 'gemini',
+        direct,
       },
       text: {
         url: `${bridgeBase}/api/coach-chat`,
