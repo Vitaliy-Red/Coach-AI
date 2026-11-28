@@ -20,6 +20,7 @@ export async function onRequestGet({ request, env }) {
     voiceEngine: String(env.VOICE_ENGINE || '').toLowerCase() === 'realtime' ? 'realtime' : 'browser',
     textProvider: cfg.textProvider || null,
     provider: cfg.provider || null,
+    voiceTransport: cfg.provider === 'gemini' ? (cfg.realtime.direct ? 'direct' : 'bridge') : null,
     missing: cfg.ok ? [] : cfg.missing,
     rate: cfg.ok ? cfg.realtime.rate : null,
     maxCall: cfg.maxCall,

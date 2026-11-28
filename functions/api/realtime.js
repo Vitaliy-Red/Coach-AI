@@ -3,6 +3,7 @@ import { checkAccess } from '../_lib/http.js';
 import { buildClientPrompt, resolveScenario, resolveGender, END_CALL_TOOL, scenarioExists } from '../_lib/prompt.js';
 import { PRIVATE } from '../_lib/private.js';
 import { openGeminiBridge } from '../_lib/gemini-bridge.js';
+import { serveGeminiLive } from '../_lib/gemini-live.js';
 import { currentStaff, staffAuthEnabled } from '../_lib/staff-auth.js';
 
 // GET /api/realtime?scenario=hh&level=medium&code=... (WebSocket)
@@ -40,9 +41,9 @@ export async function onRequest(context) {
 
   const run = async () => {
     if (!checkAccess(request, env)) return fatal('access', 'Неверный код команды');
-    if (staffAuthEnabled(env) && !await currentStaff(request, env))
-      return fatal('staff', 'Выберите свой профиль и войдите с личным кодом.');
     const cfg = providerConfig(env);
+    if ((cfg.realtime?.direct || staffAuthEnabled(env)) && !await currentStaff(request, env))
+      return fatal('staff', 'Выберите свой профиль и войдите с личным кодом.');
     if (!cfg.ok) return fatal('config', 'Голос не подключён: нет ' + cfg.missing.join(', '));
     const reqId = url.searchParams.get('scenario') || '';
     if (!scenarioExists(reqId)) return fatal('scenario', 'Неизвестный тренажёр');
@@ -52,6 +53,13 @@ export async function onRequest(context) {
 
     const sid = url.searchParams.get('sid') || '';
     const trace = /^[\w-]{8,64}$/.test(sid) ? sid : crypto.randomUUID();
+    if (cfg.realtime.direct) {
+      return serveGeminiLive({
+        server, toClient, fatal, trace, instructions, resolved: { ...resolved, gender },
+        model: cfg.realtime.model, voice: cfg.realtime.voices[gender], key: env.GEMINI_API_KEY,
+        maxCall: cfg.maxCall,
+      });
+    }
     const startup = new AbortController();
     const cancelStart = () => startup.abort();
     server.addEventListener('close', cancelStart);
